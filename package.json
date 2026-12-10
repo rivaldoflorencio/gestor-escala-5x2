@@ -1,0 +1,7 @@
+{
+  "name": "gestor-escala-5x2",
+  "version": "1.0.0",
+  "dependencies": {
+    "@neondatabase/serverless": "^0.10.4"
+  }
+}
