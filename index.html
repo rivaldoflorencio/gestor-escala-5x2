@@ -86,7 +86,7 @@
           <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
             <div>
               <h3 class="text-sm font-bold text-slate-900">Dias em que ninguém pode folgar (máximo 3 dias)</h3>
-              <p class="text-xs text-slate-500">Selecione os dias de maior movimento (ex: sexta e sábado). O sistema vai alertar se alguém tiver folga marcada nesses dias.</p>
+              <p class="text-xs text-slate-500">Selecione os dias de maior movimento (ex: sexta e sábado). O gerador automático nunca vai marcar folga nesses dias.</p>
             </div>
             <span id="contadorDiasBloqueados" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
               0 / 3 selecionados
@@ -490,108 +490,147 @@
     }
 
     // =========================================================================
-    // 5. COLABORADORES, DISTRIBUIÇÃO AUTOMÁTICA (2 MODOS) E VALIDAÇÕES
+    // 5. COLABORADORES, GERADOR INTELIGENTE (RESPEITA BLOQUEIOS) E VALIDAÇÕES
     // =========================================================================
 
-    // Matriz 1: Sem 3 folgas seguidas (máx. 2 folgas seguidas, máx. 4 trabalhos seguidos, zero choque A vs B)
-    function obterMatrizEquilibrada(ehGrupoA) {
-      if (ehGrupoA) {
-        return [
-          ['T', 'F', 'T', 'T', 'T', 'T', 'F'], // Sem 1: Ter, Dom
-          ['T', 'T', 'F', 'F', 'T', 'T', 'T'], // Sem 2: Qua, Qui (2 seguidas)
-          ['T', 'F', 'T', 'T', 'T', 'T', 'F'], // Sem 3: Ter, Dom
-          ['T', 'T', 'F', 'F', 'T', 'T', 'T']  // Sem 4: Qua, Qui (2 seguidas)
-        ];
-      }
-      return [
-        ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 1: Seg, Qui
-        ['T', 'F', 'T', 'T', 'T', 'T', 'F'], // Sem 2: Ter, Dom (Dom + Seg = 2 seguidas)
-        ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 3: Seg, Qui
-        ['T', 'F', 'T', 'T', 'T', 'T', 'F']  // Sem 4: Ter, Dom
-      ];
-    }
+    // Mede o maior bloco de dias trabalhados seguidos (maxT) e de folgas seguidas (maxF)
+    function analisarSequencia(ciclo) {
+      const seq = ciclo.flat();
+      const dobro = seq.concat(seq); // Verifica também a virada da semana 4 para a semana 1
+      let maxT = 0, atualT = 0, maxF = 0, atualF = 0;
 
-    // Matriz 2: Rotativa de 28 dias (todos ganham 3 folgas seguidas a cada 4 semanas, sem passar de 6 dias trabalhados)
-    function obterMatrizRotativa3Dias(ehGrupoA) {
-      if (ehGrupoA) {
-        return [
-          ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 1: Sáb, Dom
-          ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 2: Seg (fecha Sáb+Dom+Seg = 3 folgas), Qui
-          ['T', 'T', 'F', 'T', 'T', 'T', 'F'], // Sem 3: Qua, Dom
-          ['T', 'F', 'T', 'T', 'T', 'F', 'T']  // Sem 4: Ter, Sáb (garante máx 6T na virada)
-        ];
-      }
-      return [
-        ['T', 'T', 'F', 'T', 'T', 'T', 'T'], // Sem 1: Qua (ajuste abaixo para 2 folgas)
-        ['T', 'F', 'T', 'T', 'T', 'F', 'F'], // Sem 2: Ter, Sáb, Dom -> ajustado abaixo para exatas 2 folgas/sem
-        ['F', 'T', 'T', 'F', 'T', 'T', 'T'],
-        ['T', 'T', 'F', 'T', 'T', 'T', 'F']
-      ];
-    }
-
-    // Versão exata de 2 folgas por semana para Grupo B no modo rotativo (Sáb+Dom+Seg nas Semanas 2/3)
-    function obterMatrizRotativa3DiasExata(ehGrupoA) {
-      if (ehGrupoA) {
-        return [
-          ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 1: Sáb, Dom (2F)
-          ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 2: Seg, Qui (2F) -> Sáb+Dom+Seg = 3 seguidas
-          ['T', 'T', 'F', 'T', 'T', 'T', 'F'], // Sem 3: Qua, Dom (2F)
-          ['T', 'F', 'T', 'T', 'F', 'T', 'T']  // Sem 4: Ter, Sex (2F) -> virada Sáb+Dom+Seg..Sex? Não, Sem 1 tem 5T -> Sáb+Dom+5T = 7T!
-        ];
-      }
-      return [
-        ['T', 'T', 'F', 'T', 'F', 'T', 'T'], // Sem 1: Qua, Sex (2F)
-        ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 2: Sáb, Dom (2F)
-        ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 3: Seg, Qui (2F) -> Sáb+Dom+Seg = 3 seguidas
-        ['T', 'F', 'T', 'T', 'T', 'T', 'F']  // Sem 4: Ter, Dom (2F)
-      ];
-    }
-
-    // Gera os ciclos rotativos de 28 dias 100% validados (máx 6T seguidos, 1 dom a cada 2 sem, 3 folgas seguidas para ambos)
-    function obterCicloRotativoValidado(ehGrupoA) {
-      if (ehGrupoA) {
-        return [
-          ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 1: Sáb, Dom (2F)
-          ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 2: Seg, Qui (2F) -> Sáb+Dom+Seg = 3F seguidas
-          ['T', 'T', 'F', 'T', 'T', 'T', 'F'], // Sem 3: Qua, Dom (2F)
-          ['T', 'F', 'T', 'T', 'T', 'F', 'T']  // Sem 4: Ter, Sáb (2F) -> termina com 1T (Dom) + 5T (Sem 1) = 6T!
-        ];
-      }
-      return [
-        ['T', 'F', 'T', 'T', 'T', 'F', 'T'], // Sem 1: Ter, Sáb (2F) -> termina com 1T (Dom) + 5T (Sem 2) = 6T!
-        ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 2: Sáb, Dom (2F)
-        ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 3: Seg, Qui (2F) -> Sáb+Dom+Seg = 3F seguidas
-        ['T', 'T', 'F', 'T', 'T', 'T', 'F']  // Sem 4: Qua, Dom (2F) -> termina com Dom F
-      ];
-    }
-
-    function criarCicloPadrao(sexo) {
-      // Novos colaboradores já entram no molde equilibrado (sem 3 folgas seguidas)
-      return obterMatrizEquilibrada(true);
-    }
-
-    // Verifica se um ciclo possui 3 ou mais folgas seguidas (incluindo virada de semana 4 para semana 1)
-    function temTresFolgasSeguidas(ciclo) {
-      const sequencia = ciclo.flat();
-      const dobro = sequencia.concat(sequencia);
-      let folgasSeguidas = 0;
-      for (const dia of dobro) {
-        if (dia === 'F') {
-          folgasSeguidas++;
-          if (folgasSeguidas >= 3) return true;
+      for (const d of dobro) {
+        if (d === 'T') {
+          atualT++;
+          if (atualT > maxT) maxT = atualT;
+          atualF = 0;
         } else {
-          folgasSeguidas = 0;
+          atualF++;
+          if (atualF > maxF) maxF = atualF;
+          atualT = 0;
         }
       }
-      return false;
+      return { maxT, maxF };
     }
 
-    // Distribui as folgas automaticamente conforme o modo selecionado (Equilibrado ou Rotativo 3 dias)
+    function temTresFolgasSeguidas(ciclo) {
+      return analisarSequencia(ciclo).maxF >= 3;
+    }
+
+    // Gera todas as combinações válidas de 1 semana (2 folgas) respeitando os dias bloqueados
+    function gerarOpcoesSemana(uteisLivres, temDomingoFolga) {
+      const opcoes = [];
+      if (temDomingoFolga) {
+        // Domingo já é folga, escolhe 1 dia útil livre
+        for (let i = 0; i < uteisLivres.length; i++) {
+          const sem = ['T', 'T', 'T', 'T', 'T', 'T', 'F'];
+          sem[uteisLivres[i]] = 'F';
+          opcoes.push(sem);
+        }
+      } else {
+        // Escolhe 2 dias úteis livres diferentes
+        for (let i = 0; i < uteisLivres.length; i++) {
+          for (let j = i + 1; j < uteisLivres.length; j++) {
+            const sem = ['T', 'T', 'T', 'T', 'T', 'T', 'T'];
+            sem[uteisLivres[i]] = 'F';
+            sem[uteisLivres[j]] = 'F';
+            opcoes.push(sem);
+          }
+        }
+      }
+      return opcoes;
+    }
+
+    // Escolhe o melhor ciclo de 4 semanas para 1 colaborador respeitando bloqueios, modo e choques do setor
+    function gerarMelhorCiclo(idxNoSetor, modo, bloqueados, contagemFolgas) {
+      const uteisLivres = [0, 1, 2, 3, 4, 5].filter(d => !bloqueados.includes(d));
+      const domingoLivre = !bloqueados.includes(6);
+
+      // Alterna os domingos entre pares (Sem 1 e 3) e ímpares (Sem 2 e 4) se domingo não estiver bloqueado
+      const semDom = domingoLivre ? (idxNoSetor % 2 === 0 ? [0, 2] : [1, 3]) : [];
+
+      const opcoesPorSemana = [0, 1, 2, 3].map(s =>
+        gerarOpcoesSemana(uteisLivres, semDom.includes(s))
+      );
+
+      let melhorCiclo = null;
+      let melhorNota = Infinity; // Menor nota = melhor escala
+
+      // Avalia rapidamente as combinações possíveis das 4 semanas
+      for (const w0 of opcoesPorSemana[0]) {
+        for (const w1 of opcoesPorSemana[1]) {
+          // Poda rápida: já descarta se passar de 6 dias trabalhados seguidos entre Sem 1 e Sem 2
+          const check01 = analisarSequencia([w0, w1]);
+          if (check01.maxT > 6) continue;
+
+          for (const w2 of opcoesPorSemana[2]) {
+            const check12 = analisarSequencia([w1, w2]);
+            if (check12.maxT > 6) continue;
+
+            for (const w3 of opcoesPorSemana[3]) {
+              const ciclo = [w0, w1, w2, w3];
+              const { maxT, maxF } = analisarSequencia(ciclo);
+
+              // Regra obrigatória da CLT/TST: nunca 7 dias trabalhados seguidos
+              if (maxT > 6) continue;
+
+              // Conta choques de folga com colegas do mesmo setor
+              let choques = 0;
+              for (let s = 0; s < 4; s++) {
+                for (let d = 0; d < 7; d++) {
+                  if (ciclo[s][d] === 'F') {
+                    choques += contagemFolgas[s][d];
+                  }
+                }
+              }
+
+              // Calcula a nota conforme o modo escolhido
+              let nota = choques * 1000 + maxT * 10;
+
+              if (modo === 'equilibrado') {
+                // Penaliza fortemente se tiver 3 ou mais folgas seguidas
+                if (maxF >= 3) nota += 50000;
+              } else {
+                // Modo rotativo: premia ter exatamente 3 folgas seguidas
+                if (maxF >= 3) {
+                  nota -= 50000;
+                }
+              }
+
+              if (nota < melhorNota) {
+                melhorNota = nota;
+                melhorCiclo = ciclo.map(sem => [...sem]);
+              }
+            }
+          }
+        }
+      }
+
+      // Fallback de segurança caso a combinação de bloqueios impeça alguma regra
+      if (!melhorCiclo) {
+        melhorCiclo = opcoesPorSemana.map(op => [...op[0]]);
+      }
+
+      return melhorCiclo;
+    }
+
+    function criarCicloPadrao() {
+      const bloqueados = configLoja.dias_bloqueados || [];
+      const contagemVazia = Array.from({ length: 4 }, () => Array(7).fill(0));
+      return gerarMelhorCiclo(colaboradores.length, 'equilibrado', bloqueados, contagemVazia);
+    }
+
+    // Distribui as folgas automaticamente respeitando os dias bloqueados da loja
     function distribuirFolgasAutomaticamente() {
       if (colaboradores.length === 0) return alert('Cadastre os colaboradores primeiro.');
 
       const modo = document.getElementById('modoDistribuicao').value;
       const bloqueados = configLoja.dias_bloqueados || [];
+      const uteisLivres = [0, 1, 2, 3, 4, 5].filter(d => !bloqueados.includes(d));
+
+      if (uteisLivres.length < 2) {
+        return alert('É preciso ter pelo menos 2 dias livres de segunda a sábado para distribuir as folgas.');
+      }
 
       // Agrupa colaboradores por setor
       const porSetor = {};
@@ -602,12 +641,17 @@
       });
 
       Object.values(porSetor).forEach(equipe => {
+        const contagemFolgas = Array.from({ length: 4 }, () => Array(7).fill(0));
+
         equipe.forEach((colab, idx) => {
-          const ehGrupoA = (idx % 2 === 0);
-          if (modo === 'equilibrado') {
-            colab.ciclo = obterMatrizEquilibrada(ehGrupoA);
-          } else {
-            colab.ciclo = obterCicloRotativoValidado(ehGrupoA);
+          const novoCiclo = gerarMelhorCiclo(idx, modo, bloqueados, contagemFolgas);
+          colab.ciclo = novoCiclo;
+
+          // Registra as folgas desse colaborador para o próximo do mesmo setor evitar os mesmos dias
+          for (let s = 0; s < 4; s++) {
+            for (let d = 0; d < 7; d++) {
+              if (novoCiclo[s][d] === 'F') contagemFolgas[s][d]++;
+            }
           }
         });
       });
@@ -615,9 +659,9 @@
       renderizarTudo();
 
       if (modo === 'equilibrado') {
-        alert('Escala Equilibrada aplicada! Ninguém folga 3 dias seguidos, todos têm 1 domingo a cada 2 semanas e zero choques entre duplas do mesmo setor.');
+        alert('Escala Equilibrada gerada respeitando todos os dias bloqueados da loja!');
       } else {
-        alert('Escala Rotativa aplicada! Todos os colaboradores ganham 3 folgas seguidas (Sáb, Dom e Seg) a cada 4 semanas, sem ultrapassar 6 dias trabalhados seguidos.');
+        alert('Escala Rotativa (3 folgas seguidas) gerada respeitando todos os dias bloqueados da loja!');
       }
     }
 
@@ -632,7 +676,7 @@
         nome,
         sexo,
         setor,
-        ciclo: criarCicloPadrao(sexo)
+        ciclo: criarCicloPadrao()
       });
 
       document.getElementById('colabNome').value = '';
@@ -683,19 +727,8 @@
         }
       }
 
-      const sequencia = colab.ciclo.flat();
-      const dobro = sequencia.concat(sequencia);
-      let seguidos = 0;
-      for (const dia of dobro) {
-        if (dia === 'T') {
-          seguidos++;
-          if (seguidos >= 7) {
-            erros.push('OJ 410 TST: Trabalhando 7 ou mais dias seguidos sem folga.');
-            break;
-          }
-        } else {
-          seguidos = 0;
-        }
+      if (analisarSequencia(colab.ciclo).maxT >= 7) {
+        erros.push('OJ 410 TST: Trabalhando 7 ou mais dias seguidos sem folga.');
       }
 
       return erros;
@@ -852,11 +885,11 @@
 
     function carregarExemplo() {
       colaboradores = [
-        { id: 'ex1', nome: 'Ana Paula', sexo: 'F', setor: 'Vendas', ciclo: obterMatrizEquilibrada(true) },
-        { id: 'ex2', nome: 'Beatriz Souza', sexo: 'F', setor: 'Vendas', ciclo: obterMatrizEquilibrada(false) },
-        { id: 'ex3', nome: 'Carlos Eduardo', sexo: 'M', setor: 'Caixa', ciclo: obterMatrizEquilibrada(true) }
+        { id: 'ex1', nome: 'Ana Paula', sexo: 'F', setor: 'Vendas', ciclo: criarCicloPadrao() },
+        { id: 'ex2', nome: 'Beatriz Souza', sexo: 'F', setor: 'Vendas', ciclo: criarCicloPadrao() },
+        { id: 'ex3', nome: 'Carlos Eduardo', sexo: 'M', setor: 'Caixa', ciclo: criarCicloPadrao() }
       ];
-      renderizarTudo();
+      distribuirFolgasAutomaticamente();
     }
 
     // =========================================================================
