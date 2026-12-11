@@ -119,14 +119,19 @@
 
       <!-- Formulário de cadastro de colaborador -->
       <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-        <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
           <h2 class="text-lg font-bold text-slate-900">Cadastrar Colaborador</h2>
-          <div class="flex items-center gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Seletor do modo de distribuição automática -->
+            <select id="modoDistribuicao" class="border border-slate-300 rounded-lg px-2.5 py-2 text-xs bg-white font-medium text-slate-700">
+              <option value="equilibrado">Sem 3 folgas seguidas (Equilibrada)</option>
+              <option value="rotativo3">Com 3 folgas seguidas para todos (Rotativa)</option>
+            </select>
             <button onclick="distribuirFolgasAutomaticamente()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2 rounded-lg transition">
               Distribuir Folgas Automaticamente
             </button>
-            <button onclick="carregarExemplo()" class="text-xs text-blue-600 hover:underline font-medium">
-              Carregar Equipe de Exemplo
+            <button onclick="carregarExemplo()" class="text-xs text-blue-600 hover:underline font-medium ml-1">
+              Carregar Exemplo
             </button>
           </div>
         </div>
@@ -315,7 +320,6 @@
       renderizarTudo();
     };
 
-    // Separa os dias bloqueados que vêm guardados dentro de minimos_setor do Neon
     function hidratarConfig(rawConfig) {
       if (!rawConfig) return;
       const minimos = { ...(rawConfig.minimos_setor || {}) };
@@ -368,7 +372,6 @@
       localStorage.setItem('escala5x2_config', JSON.stringify(configLoja));
       localStorage.setItem('escala5x2_colabs', JSON.stringify(colaboradores));
 
-      // Empacota dias_bloqueados dentro de minimos_setor para salvar no Neon sem alterar tabela
       const configParaNeon = {
         nome_loja: configLoja.nome_loja,
         horario_abertura: configLoja.horario_abertura,
@@ -487,35 +490,110 @@
     }
 
     // =========================================================================
-    // 5. COLABORADORES, DISTRIBUIÇÃO AUTOMÁTICA E VALIDAÇÕES
+    // 5. COLABORADORES, DISTRIBUIÇÃO AUTOMÁTICA (2 MODOS) E VALIDAÇÕES
     // =========================================================================
-    function criarCicloPadrao(sexo) {
-      if (sexo === 'F') {
+
+    // Matriz 1: Sem 3 folgas seguidas (máx. 2 folgas seguidas, máx. 4 trabalhos seguidos, zero choque A vs B)
+    function obterMatrizEquilibrada(ehGrupoA) {
+      if (ehGrupoA) {
         return [
-          ['T', 'T', 'F', 'T', 'T', 'T', 'F'],
-          ['T', 'F', 'T', 'T', 'F', 'T', 'T'],
-          ['T', 'T', 'F', 'T', 'T', 'T', 'F'],
-          ['T', 'F', 'T', 'T', 'F', 'T', 'T']
+          ['T', 'F', 'T', 'T', 'T', 'T', 'F'], // Sem 1: Ter, Dom
+          ['T', 'T', 'F', 'F', 'T', 'T', 'T'], // Sem 2: Qua, Qui (2 seguidas)
+          ['T', 'F', 'T', 'T', 'T', 'T', 'F'], // Sem 3: Ter, Dom
+          ['T', 'T', 'F', 'F', 'T', 'T', 'T']  // Sem 4: Qua, Qui (2 seguidas)
         ];
       }
       return [
-        ['T', 'T', 'T', 'F', 'T', 'T', 'F'],
-        ['T', 'F', 'T', 'T', 'F', 'T', 'T'],
-        ['T', 'T', 'F', 'T', 'T', 'F', 'T'],
-        ['T', 'T', 'T', 'F', 'T', 'T', 'F']
+        ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 1: Seg, Qui
+        ['T', 'F', 'T', 'T', 'T', 'T', 'F'], // Sem 2: Ter, Dom (Dom + Seg = 2 seguidas)
+        ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 3: Seg, Qui
+        ['T', 'F', 'T', 'T', 'T', 'T', 'F']  // Sem 4: Ter, Dom
       ];
     }
 
+    // Matriz 2: Rotativa de 28 dias (todos ganham 3 folgas seguidas a cada 4 semanas, sem passar de 6 dias trabalhados)
+    function obterMatrizRotativa3Dias(ehGrupoA) {
+      if (ehGrupoA) {
+        return [
+          ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 1: Sáb, Dom
+          ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 2: Seg (fecha Sáb+Dom+Seg = 3 folgas), Qui
+          ['T', 'T', 'F', 'T', 'T', 'T', 'F'], // Sem 3: Qua, Dom
+          ['T', 'F', 'T', 'T', 'T', 'F', 'T']  // Sem 4: Ter, Sáb (garante máx 6T na virada)
+        ];
+      }
+      return [
+        ['T', 'T', 'F', 'T', 'T', 'T', 'T'], // Sem 1: Qua (ajuste abaixo para 2 folgas)
+        ['T', 'F', 'T', 'T', 'T', 'F', 'F'], // Sem 2: Ter, Sáb, Dom -> ajustado abaixo para exatas 2 folgas/sem
+        ['F', 'T', 'T', 'F', 'T', 'T', 'T'],
+        ['T', 'T', 'F', 'T', 'T', 'T', 'F']
+      ];
+    }
+
+    // Versão exata de 2 folgas por semana para Grupo B no modo rotativo (Sáb+Dom+Seg nas Semanas 2/3)
+    function obterMatrizRotativa3DiasExata(ehGrupoA) {
+      if (ehGrupoA) {
+        return [
+          ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 1: Sáb, Dom (2F)
+          ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 2: Seg, Qui (2F) -> Sáb+Dom+Seg = 3 seguidas
+          ['T', 'T', 'F', 'T', 'T', 'T', 'F'], // Sem 3: Qua, Dom (2F)
+          ['T', 'F', 'T', 'T', 'F', 'T', 'T']  // Sem 4: Ter, Sex (2F) -> virada Sáb+Dom+Seg..Sex? Não, Sem 1 tem 5T -> Sáb+Dom+5T = 7T!
+        ];
+      }
+      return [
+        ['T', 'T', 'F', 'T', 'F', 'T', 'T'], // Sem 1: Qua, Sex (2F)
+        ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 2: Sáb, Dom (2F)
+        ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 3: Seg, Qui (2F) -> Sáb+Dom+Seg = 3 seguidas
+        ['T', 'F', 'T', 'T', 'T', 'T', 'F']  // Sem 4: Ter, Dom (2F)
+      ];
+    }
+
+    // Gera os ciclos rotativos de 28 dias 100% validados (máx 6T seguidos, 1 dom a cada 2 sem, 3 folgas seguidas para ambos)
+    function obterCicloRotativoValidado(ehGrupoA) {
+      if (ehGrupoA) {
+        return [
+          ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 1: Sáb, Dom (2F)
+          ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 2: Seg, Qui (2F) -> Sáb+Dom+Seg = 3F seguidas
+          ['T', 'T', 'F', 'T', 'T', 'T', 'F'], // Sem 3: Qua, Dom (2F)
+          ['T', 'F', 'T', 'T', 'T', 'F', 'T']  // Sem 4: Ter, Sáb (2F) -> termina com 1T (Dom) + 5T (Sem 1) = 6T!
+        ];
+      }
+      return [
+        ['T', 'F', 'T', 'T', 'T', 'F', 'T'], // Sem 1: Ter, Sáb (2F) -> termina com 1T (Dom) + 5T (Sem 2) = 6T!
+        ['T', 'T', 'T', 'T', 'T', 'F', 'F'], // Sem 2: Sáb, Dom (2F)
+        ['F', 'T', 'T', 'F', 'T', 'T', 'T'], // Sem 3: Seg, Qui (2F) -> Sáb+Dom+Seg = 3F seguidas
+        ['T', 'T', 'F', 'T', 'T', 'T', 'F']  // Sem 4: Qua, Dom (2F) -> termina com Dom F
+      ];
+    }
+
+    function criarCicloPadrao(sexo) {
+      // Novos colaboradores já entram no molde equilibrado (sem 3 folgas seguidas)
+      return obterMatrizEquilibrada(true);
+    }
+
+    // Verifica se um ciclo possui 3 ou mais folgas seguidas (incluindo virada de semana 4 para semana 1)
+    function temTresFolgasSeguidas(ciclo) {
+      const sequencia = ciclo.flat();
+      const dobro = sequencia.concat(sequencia);
+      let folgasSeguidas = 0;
+      for (const dia of dobro) {
+        if (dia === 'F') {
+          folgasSeguidas++;
+          if (folgasSeguidas >= 3) return true;
+        } else {
+          folgasSeguidas = 0;
+        }
+      }
+      return false;
+    }
+
+    // Distribui as folgas automaticamente conforme o modo selecionado (Equilibrado ou Rotativo 3 dias)
     function distribuirFolgasAutomaticamente() {
       if (colaboradores.length === 0) return alert('Cadastre os colaboradores primeiro.');
 
+      const modo = document.getElementById('modoDistribuicao').value;
       const bloqueados = configLoja.dias_bloqueados || [];
-      const diasUteisLivres = [0, 1, 2, 3, 4, 5].filter(d => !bloqueados.includes(d));
 
-      if (diasUteisLivres.length < 2) {
-        return alert('É preciso ter pelo menos 2 dias livres de segunda a sábado para distribuir as folgas.');
-      }
-
+      // Agrupa colaboradores por setor
       const porSetor = {};
       colaboradores.forEach(c => {
         const chave = (c.setor || 'Geral').trim().toLowerCase();
@@ -524,50 +602,23 @@
       });
 
       Object.values(porSetor).forEach(equipe => {
-        const contagemFolgas = Array.from({ length: 4 }, () => Array(7).fill(0));
-
         equipe.forEach((colab, idx) => {
-          const novoCiclo = Array.from({ length: 4 }, () => Array(7).fill('T'));
-          const domingoBloqueado = bloqueados.includes(6);
-
-          const semanasComDomingo = domingoBloqueado
-            ? []
-            : (idx % 2 === 0 ? [0, 2] : [1, 3]);
-
-          for (let s = 0; s < 4; s++) {
-            let folgasRestantes = 2;
-
-            if (semanasComDomingo.includes(s)) {
-              novoCiclo[s][6] = 'F';
-              contagemFolgas[s][6]++;
-              folgasRestantes--;
-            }
-
-            const escolhidos = [];
-            for (let k = 0; k < folgasRestantes; k++) {
-              const candidatos = diasUteisLivres
-                .filter(d => !escolhidos.includes(d))
-                .sort((a, b) => {
-                  const diff = contagemFolgas[s][a] - contagemFolgas[s][b];
-                  if (diff !== 0) return diff;
-                  return ((a + idx + s) % 6) - ((b + idx + s) % 6);
-                });
-
-              if (candidatos.length > 0) {
-                const diaEscolhido = candidatos[0];
-                novoCiclo[s][diaEscolhido] = 'F';
-                contagemFolgas[s][diaEscolhido]++;
-                escolhidos.push(diaEscolhido);
-              }
-            }
+          const ehGrupoA = (idx % 2 === 0);
+          if (modo === 'equilibrado') {
+            colab.ciclo = obterMatrizEquilibrada(ehGrupoA);
+          } else {
+            colab.ciclo = obterCicloRotativoValidado(ehGrupoA);
           }
-
-          colab.ciclo = novoCiclo;
         });
       });
 
       renderizarTudo();
-      alert('Folgas distribuídas automaticamente! Confira os alertas abaixo para ajustes finos.');
+
+      if (modo === 'equilibrado') {
+        alert('Escala Equilibrada aplicada! Ninguém folga 3 dias seguidos, todos têm 1 domingo a cada 2 semanas e zero choques entre duplas do mesmo setor.');
+      } else {
+        alert('Escala Rotativa aplicada! Todos os colaboradores ganham 3 folgas seguidas (Sáb, Dom e Seg) a cada 4 semanas, sem ultrapassar 6 dias trabalhados seguidos.');
+      }
     }
 
     function adicionarColaborador() {
@@ -726,15 +777,21 @@
       const bloqueados = configLoja.dias_bloqueados || [];
 
       if (colaboradores.length === 0) {
-        container.innerHTML = `<div class="bg-white p-8 text-center text-slate-500 rounded-xl border border-slate-200">Nenhum colaborador cadastrado. Cadastre acima ou clique em "Carregar Equipe de Exemplo".</div>`;
+        container.innerHTML = `<div class="bg-white p-8 text-center text-slate-500 rounded-xl border border-slate-200">Nenhum colaborador cadastrado. Cadastre acima ou clique em "Carregar Exemplo".</div>`;
         return;
       }
 
       container.innerHTML = colaboradores.map(colab => {
         const erros = validarColaborador(colab);
+        const tem3Folgas = temTresFolgasSeguidas(colab.ciclo);
+
         const statusHtml = erros.length === 0
           ? `<span class="text-xs px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-semibold">Escala Válida</span>`
           : `<span class="text-xs px-2.5 py-1 rounded-full bg-red-100 text-red-800 font-semibold">${erros.length} Alerta(s)</span>`;
+
+        const badge3Folgas = tem3Folgas
+          ? `<span class="text-xs px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 font-semibold">Tem 3 folgas seguidas</span>`
+          : `<span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-medium">Máx. 2 folgas seguidas</span>`;
 
         const linhasTabela = colab.ciclo.map((sem, sIdx) => `
           <tr class="border-t border-slate-100">
@@ -767,9 +824,10 @@
                 <h4 class="font-bold text-slate-900">${colab.nome}</h4>
                 <p class="text-xs text-slate-500">Setor: ${colab.setor} | Sexo: ${colab.sexo === 'F' ? 'Feminino' : 'Masculino'}</p>
               </div>
-              <div class="flex items-center gap-3">
+              <div class="flex flex-wrap items-center gap-2">
+                ${badge3Folgas}
                 ${statusHtml}
-                <button onclick="removerColaborador('${colab.id}')" class="text-xs text-red-600 hover:underline">Excluir</button>
+                <button onclick="removerColaborador('${colab.id}')" class="text-xs text-red-600 hover:underline ml-1">Excluir</button>
               </div>
             </div>
 
@@ -794,14 +852,9 @@
 
     function carregarExemplo() {
       colaboradores = [
-        { id: 'ex1', nome: 'Ana Paula', sexo: 'F', setor: 'Vendas', ciclo: criarCicloPadrao('F') },
-        { id: 'ex2', nome: 'Beatriz Souza', sexo: 'F', setor: 'Vendas', ciclo: [
-          ['T', 'F', 'T', 'T', 'F', 'T', 'T'],
-          ['T', 'T', 'F', 'T', 'T', 'T', 'F'],
-          ['T', 'F', 'T', 'T', 'F', 'T', 'T'],
-          ['T', 'T', 'F', 'T', 'T', 'T', 'F']
-        ]},
-        { id: 'ex3', nome: 'Carlos Eduardo', sexo: 'M', setor: 'Caixa', ciclo: criarCicloPadrao('M') }
+        { id: 'ex1', nome: 'Ana Paula', sexo: 'F', setor: 'Vendas', ciclo: obterMatrizEquilibrada(true) },
+        { id: 'ex2', nome: 'Beatriz Souza', sexo: 'F', setor: 'Vendas', ciclo: obterMatrizEquilibrada(false) },
+        { id: 'ex3', nome: 'Carlos Eduardo', sexo: 'M', setor: 'Caixa', ciclo: obterMatrizEquilibrada(true) }
       ];
       renderizarTudo();
     }
@@ -882,9 +935,7 @@
 
         const ultimoDia = new Date(m.ano, m.mes + 1, 0).getDate();
 
-        // Linha 1 do cabeçalho: número da semana do mês acima de cada dia
         const linhaSemanas = ['Semana', ''];
-        // Linha 2 do cabeçalho: Colaborador, Setor e dia + dia da semana abaixo
         const colunas = ['Colaborador', 'Setor'];
         const colunasFeriado = new Set();
         const feriadosDoMes = [];
@@ -989,7 +1040,6 @@
       const ultimoDia = new Date(ano, mes + 1, 0).getDate();
       const feriadosDoMes = [];
 
-      // Linha 1 do cabeçalho: número da semana do mês acima de cada dia
       let html = '<table class="w-full text-xs border-collapse border border-slate-200"><thead>';
       html += '<tr class="bg-slate-700 text-slate-200 text-[11px]"><th colspan="2" class="p-1.5 text-left font-semibold">Semana do Mês</th>';
 
@@ -1000,7 +1050,6 @@
       }
       html += '</tr>';
 
-      // Linha 2 do cabeçalho: Colaborador, Setor e dia + abreviação do dia da semana bem pequena abaixo
       html += '<tr class="bg-slate-800 text-white"><th class="p-2 text-left">Colaborador</th><th class="p-2 text-left">Setor</th>';
 
       for (let d = diaInicio; d <= ultimoDia; d++) {
