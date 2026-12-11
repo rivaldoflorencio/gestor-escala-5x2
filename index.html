@@ -179,7 +179,7 @@
     <section id="aba-planejamento" class="aba-conteudo hidden space-y-6">
       <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
         <h2 class="text-lg font-bold text-slate-900 mb-1">Gerar Escala para 2027 em PDF</h2>
-        <p class="text-sm text-slate-500 mb-5">Projeta automaticamente o ciclo de 4 semanas a partir de 16/12/2026 até 31/12/2027 com os feriados nacionais destacados e gera um PDF pronto para impressão.</p>
+        <p class="text-sm text-slate-500 mb-5">Projeta automaticamente o ciclo de 4 semanas a partir de 16/12/2026 até 31/12/2027 com os feriados nacionais e as semanas do mês destacados.</p>
 
         <!-- Filtros para o PDF -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end bg-slate-50 p-4 rounded-lg border border-slate-200">
@@ -282,6 +282,12 @@
     function obterFeriado(ano, mesZeroBased, dia) {
       const chave = `${ano}-${String(mesZeroBased + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
       return FERIADOS_NACIONAIS[chave] || null;
+    }
+
+    // Calcula qual semana do mês (1 a 5) o dia pertence, considerando semanas de Segunda a Domingo
+    function obterSemanaDoMes(ano, mesZeroBased, dia) {
+      const primeiroDiaSemana = (new Date(ano, mesZeroBased, 1).getDay() + 6) % 7; // Seg=0 ... Dom=6
+      return Math.floor((dia + primeiroDiaSemana - 1) / 7) + 1;
     }
 
     let configLoja = {
@@ -507,7 +513,6 @@
         return alert('É preciso ter pelo menos 2 dias livres de segunda a sábado para distribuir as folgas.');
       }
 
-      // Agrupa colaboradores por setor
       const porSetor = {};
       colaboradores.forEach(c => {
         const chave = (c.setor || 'Geral').trim().toLowerCase();
@@ -872,9 +877,13 @@
         doc.setFontSize(14);
         doc.text(`${configLoja.nome_loja} - Escala 5x2 (${m.nome})`, 14, 15);
         doc.setFontSize(9);
-        doc.text(`Horário: ${configLoja.horario_abertura} às ${configLoja.horario_fechamento} | Legenda: T = Trabalho, F = Folga, * = Feriado Nacional (célula âmbar indica trabalho em feriado)`, 14, 21);
+        doc.text(`Horário: ${configLoja.horario_abertura} às ${configLoja.horario_fechamento} | Legenda: T = Trabalho, F = Folga, * = Feriado Nacional (linha superior = Semana do mês)`, 14, 21);
 
         const ultimoDia = new Date(m.ano, m.mes + 1, 0).getDate();
+
+        // Linha 1 do cabeçalho: número da semana do mês acima de cada dia
+        const linhaSemanas = ['Semana', ''];
+        // Linha 2 do cabeçalho: Colaborador, Setor e dias do mês
         const colunas = ['Colaborador', 'Setor'];
         const colunasFeriado = new Set();
         const feriadosDoMes = [];
@@ -882,6 +891,8 @@
         for (let d = m.diaInicio; d <= ultimoDia; d++) {
           const nomeFeriado = obterFeriado(m.ano, m.mes, d);
           const colIdx = colunas.length;
+          linhaSemanas.push(String(obterSemanaDoMes(m.ano, m.mes, d)));
+
           if (nomeFeriado) {
             colunasFeriado.add(colIdx);
             feriadosDoMes.push(`${String(d).padStart(2, '0')}/${String(m.mes + 1).padStart(2, '0')} - ${nomeFeriado}`);
@@ -901,7 +912,7 @@
         });
 
         doc.autoTable({
-          head: [colunas],
+          head: [linhaSemanas, colunas],
           body: linhas,
           startY: 26,
           theme: 'grid',
@@ -911,7 +922,15 @@
           didParseCell: function(data) {
             const ehColunaFeriado = colunasFeriado.has(data.column.index);
 
-            if (data.section === 'head' && ehColunaFeriado) {
+            // Estilo diferenciado para a linha superior de Semanas do Mês
+            if (data.section === 'head' && data.row.index === 0) {
+              data.cell.styles.fillColor = [51, 65, 85];
+              data.cell.styles.textColor = [226, 232, 240];
+              data.cell.styles.fontSize = 6.5;
+            }
+
+            // Destaca o dia do feriado na linha de dias
+            if (data.section === 'head' && data.row.index === 1 && ehColunaFeriado) {
               data.cell.styles.fillColor = [217, 119, 6];
               data.cell.styles.textColor = [255, 255, 255];
             }
@@ -970,8 +989,19 @@
       const ultimoDia = new Date(ano, mes + 1, 0).getDate();
       const feriadosDoMes = [];
 
-      // Coluna Setor exibida logo ao lado de Colaborador
-      let html = '<table class="w-full text-xs border-collapse border border-slate-200"><thead><tr class="bg-slate-800 text-white"><th class="p-2 text-left">Colaborador</th><th class="p-2 text-left">Setor</th>';
+      // Linha 1 do cabeçalho: exibe o número da semana do mês acima de cada dia
+      let html = '<table class="w-full text-xs border-collapse border border-slate-200"><thead>';
+      html += '<tr class="bg-slate-700 text-slate-200 text-[11px]"><th colspan="2" class="p-1.5 text-left font-semibold">Semana do Mês</th>';
+
+      for (let d = diaInicio; d <= ultimoDia; d++) {
+        const numSemana = obterSemanaDoMes(ano, mes, d);
+        const corSemana = numSemana % 2 === 0 ? 'bg-slate-600' : 'bg-slate-700';
+        html += `<th class="p-1 text-center font-bold border-l border-slate-600 ${corSemana}" title="Semana ${numSemana} do mês">${numSemana}</th>`;
+      }
+      html += '</tr>';
+
+      // Linha 2 do cabeçalho: Colaborador, Setor e dias do mês
+      html += '<tr class="bg-slate-800 text-white"><th class="p-2 text-left">Colaborador</th><th class="p-2 text-left">Setor</th>';
 
       for (let d = diaInicio; d <= ultimoDia; d++) {
         const nomeFeriado = obterFeriado(ano, mes, d);
