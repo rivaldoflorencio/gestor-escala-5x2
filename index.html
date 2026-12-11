@@ -81,7 +81,7 @@
 
         <hr class="my-6 border-slate-200">
 
-        <!-- NOVA SEÇÃO: Dias em que ninguém pode folgar (máximo 3 dias) -->
+        <!-- Dias em que ninguém pode folgar (máximo 3 dias) -->
         <div class="mb-6">
           <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
             <div>
@@ -264,6 +264,7 @@
     const CHAVE_INTERNA_BLOQUEIOS = '__dias_bloqueados';
 
     // Lista oficial de feriados nacionais de 16/12/2026 até 31/12/2027.
+    // DICA: Para adicionar feriados estaduais ou municipais, inclua linhas no formato 'AAAA-MM-DD': 'Nome',
     const FERIADOS_NACIONAIS = {
       '2026-12-25': 'Natal',
       '2027-01-01': 'Confraternização Universal',
@@ -515,14 +516,12 @@
       });
 
       Object.values(porSetor).forEach(equipe => {
-        // Controla quantas pessoas do setor já estão de folga em cada (semana, dia)
         const contagemFolgas = Array.from({ length: 4 }, () => Array(7).fill(0));
 
         equipe.forEach((colab, idx) => {
           const novoCiclo = Array.from({ length: 4 }, () => Array(7).fill('T'));
           const domingoBloqueado = bloqueados.includes(6);
 
-          // Alterna os domingos entre pares e ímpares do setor (cumpre Art. 386 e Lei 10.101)
           const semanasComDomingo = domingoBloqueado
             ? []
             : (idx % 2 === 0 ? [0, 2] : [1, 3]);
@@ -536,7 +535,6 @@
               folgasRestantes--;
             }
 
-            // Escolhe os dias úteis livres com menos gente do setor folgando
             const escolhidos = [];
             for (let k = 0; k < folgasRestantes; k++) {
               const candidatos = diasUteisLivres
@@ -544,7 +542,6 @@
                 .sort((a, b) => {
                   const diff = contagemFolgas[s][a] - contagemFolgas[s][b];
                   if (diff !== 0) return diff;
-                  // Espalha os dias da semana conforme a posição do colaborador
                   return ((a + idx + s) % 6) - ((b + idx + s) % 6);
                 });
 
@@ -600,7 +597,6 @@
       const erros = [];
       const bloqueados = configLoja.dias_bloqueados || [];
 
-      // 1. Verifica mínimo de 2 folgas por semana e dias bloqueados da loja
       colab.ciclo.forEach((sem, idx) => {
         const folgas = sem.filter(d => d === 'F').length;
         if (folgas < 2) erros.push(`Semana ${idx + 1}: tem apenas ${folgas} folga(s) (mínimo 2).`);
@@ -612,7 +608,6 @@
         });
       });
 
-      // 2. Verifica domingos consecutivos
       const doms = colab.ciclo.map(s => s[6]);
       if (colab.sexo === 'F') {
         for (let i = 0; i < 4; i++) {
@@ -630,7 +625,6 @@
         }
       }
 
-      // 3. Verifica 7 dias seguidos sem folga (OJ 410 TST)
       const sequencia = colab.ciclo.flat();
       const dobro = sequencia.concat(sequencia);
       let seguidos = 0;
@@ -654,7 +648,6 @@
       const box = document.getElementById('conteudoConflitosSetor');
       const conflitos = [];
 
-      // Agrupa colaboradores por setor
       const setores = {};
       colaboradores.forEach(c => {
         const nomeSetor = (c.setor || 'Geral').trim();
@@ -977,7 +970,8 @@
       const ultimoDia = new Date(ano, mes + 1, 0).getDate();
       const feriadosDoMes = [];
 
-      let html = '<table class="w-full text-xs border-collapse border border-slate-200"><thead><tr class="bg-slate-800 text-white"><th class="p-2 text-left">Colaborador</th>';
+      // Coluna Setor exibida logo ao lado de Colaborador
+      let html = '<table class="w-full text-xs border-collapse border border-slate-200"><thead><tr class="bg-slate-800 text-white"><th class="p-2 text-left">Colaborador</th><th class="p-2 text-left">Setor</th>';
 
       for (let d = diaInicio; d <= ultimoDia; d++) {
         const nomeFeriado = obterFeriado(ano, mes, d);
@@ -992,7 +986,7 @@
       html += '</tr></thead><tbody>';
 
       colaboradores.forEach(c => {
-        html += `<tr class="border-t border-slate-200"><td class="p-2 font-semibold whitespace-nowrap">${c.nome}</td>`;
+        html += `<tr class="border-t border-slate-200"><td class="p-2 font-semibold whitespace-nowrap">${c.nome}</td><td class="p-2 text-slate-500 whitespace-nowrap">${c.setor || 'Geral'}</td>`;
         for (let d = diaInicio; d <= ultimoDia; d++) {
           const st = obterStatusNoDia(c, new Date(ano, mes, d));
           const nomeFeriado = obterFeriado(ano, mes, d);
